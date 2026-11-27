@@ -1,4 +1,5 @@
 import http from 'node:http';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,9 +10,15 @@ import crypto from 'node:crypto';
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const REPO_ROOT = path.resolve(__dirname, '..');
+const STATIC_ROOT_REAL = fsSync.realpathSync(__dirname);
+const REPO_ROOT = path.resolve(STATIC_ROOT_REAL, '..');
+const BRIDGE_DIR = path.join(REPO_ROOT, 'bridge');
 const HOST = process.env.HARMONIA_HOST || '127.0.0.1';
 const REQUESTED_PORT = Number(process.env.PORT || 18640);
+const MAX_CONCURRENT_EVALS = 4;
+
+let activeEvalCount = 0;
+let activeSubprocessCount = 0;
 
 const VALID_OPS = new Set(['Phi', 'Pi', 'Eps', 'Lam', 'Del', 'Psi', 'Omega']);
 const VALID_GUARDS = new Set([
@@ -44,6 +51,86 @@ const CSP_HEADER = [
   "object-src 'none'",
   "base-uri 'self'"
 ].join('; ');
+
+// Constant static Python reference script (zero template interpolation, zero /tmp paths)
+const PY_REF_SCRIPT = [
+  'import cmath, contextlib, io, json, math, sys',
+  'from pathlib import Path',
+  'mode = sys.argv[1]',
+  'bridge_dir = sys.argv[2]',
+  'if bridge_dir:',
+  '    p = Path(bridge_dir)',
+  '    if p.is_dir():',
+  '        sys.path.insert(0, str(p))',
+  '    contrib = p.parent.parent / "HARMONIA-DSL-contrib"',
+  '    if (contrib / "phi_pi_e_math_core.py").is_file():',
+  '        sys.path.insert(0, str(contrib))',
+  'try:',
+  '    if mode == "Sigma":',
+  '        phi, psi, eps = float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])',
+  '        try:',
+  '            from phi_pi_e_interpreter import PhiPiEInterpreterFixed',
+  '            interp = PhiPiEInterpreterFixed()',
+  '            with contextlib.redirect_stdout(io.StringIO()):',
+  '                res = float(interp.execute(f"Φ {phi}\\nΨ {psi}\\nε {eps}\\nΣ"))',
+  '            src = "phi_pi_e_interpreter.py"',
+  '        except ImportError:',
+  '            res = (psi + phi) * (1.0 - eps)',
+  '            src = "python corridor"',
+  '        if not math.isfinite(res):',
+  '            print(json.dumps({"ok": False, "overflow": True}))',
+  '        else:',
+  '            print(json.dumps({"ok": True, "source": src, "sigma": res}, allow_nan=False))',
+  '    else:',
+  '        z = complex(float(sys.argv[3]), float(sys.argv[4]))',
+  '        w = complex(float(sys.argv[5]), float(sys.argv[6]))',
+  '        n = int(sys.argv[7])',
+  '        try:',
+  '            import phi_pi_e_math_core as m',
+  '            src = "phi_pi_e_math_core.py"',
+  '            val = {',
+  '                "Phi": lambda: m.harmonic_equilibrium(z, w),',
+  '                "Pi": lambda: m.transcendent_continuity(z, w, n=n),',
+  '                "Eps": lambda: m.incremental_insight(z, w),',
+  '                "Lam": lambda: m.structural_illumination(z, w),',
+  '                "Del": lambda: m.fusion_transformation(z, w),',
+  '                "Psi": lambda: m.recursive_animation(z, w),',
+  '            }[mode]()',
+  '        except ImportError:',
+  '            src = "python closed-form"',
+  '            PHI_R, PI_R, EPS_T, LAM_C = 89.0 / 55.0, 22.0 / 7.0, 0.001, 137.0 / 3.0',
+  '            DEL_C, PHI_G = LAM_C * LAM_C, (1.0 + math.sqrt(5.0)) / 2.0',
+  '            if mode == "Phi":',
+  '                val = PHI_R * (z + w) / (PHI_R + abs(z - w))',
+  '            elif mode == "Pi":',
+  '                val = PI_R * (z + w * cmath.exp(1j * math.pi / n)) / (1.0 + abs(z) / abs(w))',
+  '            elif mode == "Eps":',
+  '                diff = w - z',
+  '                val = z + EPS_T * diff / (1.0 + EPS_T * abs(diff))',
+  '            elif mode == "Lam":',
+  '                coupling = (z.conjugate() * w + z * w.conjugate()).real',
+  '                val = complex(LAM_C * coupling / (LAM_C + abs(z) ** 2 + abs(w) ** 2))',
+  '            elif mode == "Del":',
+  '                val = DEL_C * (z * w) / (DEL_C + LAM_C * abs(z - w))',
+  '            elif mode == "Psi":',
+  '                val = (LAM_C / PHI_G) * math.sin(PHI_G * abs(z - w)) * (z + w) / 2.0',
+  '            else:',
+  '                raise ValueError(mode)',
+  '        mag = abs(val)',
+  '        if not (math.isfinite(val.real) and math.isfinite(val.imag) and math.isfinite(mag)):',
+  '            print(json.dumps({"ok": False, "overflow": True}))',
+  '        else:',
+  '            print(json.dumps({"ok": True, "source": src, "real": val.real, "imag": val.imag, "abs": mag}, allow_nan=False))',
+  'except Exception as exc:',
+  '    print(json.dumps({"ok": False, "error": str(exc)}))'
+].join('\n');
+
+class HttpError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
 
 function candidateBinaryPaths() {
   return [
@@ -82,6 +169,18 @@ function asFiniteNumber(value, fallback) {
   return num;
 }
 
+async function runBoundedSubprocess(cmd, args, timeoutMs) {
+  if (activeSubprocessCount >= MAX_CONCURRENT_EVALS) {
+    throw new HttpError(429, `Too many concurrent subprocesses (max ${MAX_CONCURRENT_EVALS})`);
+  }
+  activeSubprocessCount += 1;
+  try {
+    return await execFileAsync(cmd, args, { timeout: timeoutMs });
+  } finally {
+    activeSubprocessCount -= 1;
+  }
+}
+
 async function invokeBinary(binPath, args) {
   const t0 = performance.now();
   let stdout = '';
@@ -89,10 +188,11 @@ async function invokeBinary(binPath, args) {
   let exitCode = 0;
 
   try {
-    const res = await execFileAsync(binPath, args, { timeout: 5000 });
+    const res = await runBoundedSubprocess(binPath, args, 5000);
     stdout = res.stdout;
     stderr = res.stderr;
   } catch (err) {
+    if (err instanceof HttpError) throw err;
     stdout = err.stdout || '';
     stderr = err.stderr || (stdout.trim() ? '' : (err.message || ''));
     exitCode = typeof err.code === 'number' ? err.code : 1;
@@ -110,7 +210,6 @@ async function invokeBinary(binPath, args) {
   return { stdout, stderr, combinedOut, exitCode, durationMs, parsed };
 }
 
-// Live reference parity check against phi_pi_e_math_core.py / phi_pi_e_interpreter.py
 async function computePythonReference(payload) {
   const op = payload.op;
   const guard = payload.guard;
@@ -125,27 +224,22 @@ async function computePythonReference(payload) {
     const phi = asFiniteNumber(payload.phi, 5.0);
     const psi = asFiniteNumber(payload.psi, 3.0);
     const eps = asFiniteNumber(payload.eps, 0.2);
-    const pyScript = `
-import contextlib, io, json, sys
-sys.path.insert(0, "/tmp/harmonia-inspect")
-try:
-    from phi_pi_e_interpreter import PhiPiEInterpreterFixed
-    phi, psi, eps = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
-    interp = PhiPiEInterpreterFixed()
-    with contextlib.redirect_stdout(io.StringIO()):
-        res = interp.execute(f"Φ {phi}\\nΨ {psi}\\nε {eps}\\nΣ")
-    print(json.dumps({"ok": True, "source": "phi_pi_e_interpreter.py", "sigma": float(res)}))
-except Exception as exc:
-    print(json.dumps({"ok": False, "error": str(exc)}))
-`;
     try {
-      const { stdout } = await execFileAsync('python3', ['-c', pyScript, String(phi), String(psi), String(eps)], { timeout: 3000 });
+      const { stdout } = await runBoundedSubprocess(
+        'python3',
+        ['-c', PY_REF_SCRIPT, 'Sigma', BRIDGE_DIR, String(phi), String(psi), String(eps)],
+        3000
+      );
       const parsed = JSON.parse(stdout.trim());
       if (parsed.ok) return parsed;
-    } catch {
-      // fallback to exact corridor formula
+      if (parsed.overflow) return { source: 'python corridor', refused: true, code: 1000004 };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
     }
-    return { source: 'corridor formula', sigma: (psi + phi) * (1 - eps) };
+    const sigma = (psi + phi) * (1 - eps);
+    return Number.isFinite(sigma)
+      ? { source: 'corridor formula', sigma }
+      : { source: 'corridor formula', refused: true, code: 1000004 };
   }
 
   if (op && VALID_OPS.has(op) && op !== 'Omega') {
@@ -157,37 +251,17 @@ except Exception as exc:
     if (n < 1) {
       return { source: 'phi_pi_e_math_core.py', refused: true, code: 1000003 };
     }
-    const pyScript = `
-import json, sys
-for p in ("${path.join(REPO_ROOT, 'bridge')}", "/tmp/harmonia-inspect"):
-    sys.path.insert(0, p)
-try:
-    import phi_pi_e_math_core as m
-    z = complex(float(sys.argv[2]), float(sys.argv[3]))
-    w = complex(float(sys.argv[4]), float(sys.argv[5]))
-    n = int(sys.argv[6])
-    op = sys.argv[1]
-    fn = {
-        "Phi": lambda: m.harmonic_equilibrium(z, w),
-        "Pi": lambda: m.transcendent_continuity(z, w, n=n),
-        "Eps": lambda: m.incremental_insight(z, w),
-        "Lam": lambda: m.structural_illumination(z, w),
-        "Del": lambda: m.fusion_transformation(z, w),
-        "Psi": lambda: m.recursive_animation(z, w),
-    }[op]
-    val = fn()
-    print(json.dumps({"ok": True, "source": "phi_pi_e_math_core.py", "real": val.real, "imag": val.imag, "abs": abs(val)}))
-except Exception as exc:
-    print(json.dumps({"ok": False, "error": str(exc)}))
-`;
     try {
-      const { stdout } = await execFileAsync('python3', [
-        '-c', pyScript, op, String(zr), String(zi), String(wr), String(wi), String(n)
-      ], { timeout: 3000 });
+      const { stdout } = await runBoundedSubprocess(
+        'python3',
+        ['-c', PY_REF_SCRIPT, op, BRIDGE_DIR, String(zr), String(zi), String(wr), String(wi), String(n)],
+        3000
+      );
       const parsed = JSON.parse(stdout.trim());
       if (parsed.ok) return parsed;
-    } catch {
-      // ignore if python unavailable
+      if (parsed.overflow) return { source: 'phi_pi_e_math_core.py', refused: true, code: 1000004 };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
     }
   }
   return null;
@@ -233,9 +307,9 @@ function buildCliArgs(payload) {
 
 async function handleEval(body) {
   const bin = await findNativeBinary();
-  const pyRef = await computePythonReference(body);
 
   if (!bin.ready) {
+    const pyRef = await computePythonReference(body);
     return {
       ok: false,
       waitingForBinary: true,
@@ -256,6 +330,7 @@ async function handleEval(body) {
 
   const args = buildCliArgs(body);
   const run = await invokeBinary(bin.path, args);
+  const pyRef = await computePythonReference(body);
   const parsed = run.parsed || {};
   const harmoniaStatus = parsed.status !== undefined ? Number(parsed.status) : run.exitCode;
   const preimage = typeof parsed.receipt_preimage === 'string' ? parsed.receipt_preimage : null;
@@ -337,11 +412,16 @@ function sendJson(res, statusCode, obj) {
   res.end(payload);
 }
 
-class HttpError extends Error {
-  constructor(statusCode, message) {
-    super(message);
-    this.statusCode = statusCode;
-  }
+function isAllowedHost(hostHeader, port) {
+  if (!hostHeader) return false;
+  const h = String(hostHeader).trim().toLowerCase();
+  return h === `127.0.0.1:${port}` || h === `localhost:${port}`;
+}
+
+function isAllowedOrigin(originHeader, port) {
+  if (originHeader === undefined || originHeader === '') return true;
+  const o = String(originHeader).trim().toLowerCase();
+  return o === `http://127.0.0.1:${port}` || o === `http://localhost:${port}`;
 }
 
 async function readJsonBody(req) {
@@ -371,6 +451,13 @@ let boundPort = REQUESTED_PORT;
 
 const server = http.createServer(async (req, res) => {
   try {
+    if (!isAllowedHost(req.headers.host, boundPort)) {
+      return sendJson(res, 403, { ok: false, error: 'Forbidden: invalid Host header' });
+    }
+    if (!isAllowedOrigin(req.headers.origin, boundPort)) {
+      return sendJson(res, 403, { ok: false, error: 'Forbidden: cross-origin request rejected' });
+    }
+
     const url = new URL(req.url || '/', `http://${HOST}:${boundPort}`);
 
     if (req.method === 'GET' && (url.pathname === '/api/status' || url.pathname === '/api/health')) {
@@ -387,29 +474,65 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/eval') {
-      const body = await readJsonBody(req);
-      const result = await handleEval(body);
-      return sendJson(res, 200, result);
+      const contentTypeHeader = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (contentTypeHeader !== 'application/json') {
+        return sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json' });
+      }
+      if (activeEvalCount >= MAX_CONCURRENT_EVALS) {
+        return sendJson(res, 429, { ok: false, error: `Too many concurrent evaluations (max ${MAX_CONCURRENT_EVALS})` });
+      }
+      activeEvalCount += 1;
+      try {
+        const body = await readJsonBody(req);
+        const result = await handleEval(body);
+        return sendJson(res, 200, result);
+      } finally {
+        activeEvalCount -= 1;
+      }
     }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
     }
 
-    const relPath = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
-    const safePath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
-    const fullPath = path.resolve(__dirname, safePath);
-    if (!fullPath.startsWith(__dirname)) {
+    let decodedPathname;
+    try {
+      decodedPathname = decodeURIComponent(url.pathname);
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Malformed URL path' });
+    }
+    if (decodedPathname.includes('\0')) {
+      return sendJson(res, 400, { ok: false, error: 'Invalid path' });
+    }
+
+    const relPath = decodedPathname === '/' ? 'index.html' : decodedPathname.replace(/^\/+/, '');
+    const candidatePath = path.resolve(STATIC_ROOT_REAL, relPath);
+    if (!candidatePath.startsWith(STATIC_ROOT_REAL + path.sep)) {
       return sendJson(res, 403, { ok: false, error: 'Forbidden' });
     }
 
-    const ext = path.extname(fullPath);
+    let realTarget;
+    try {
+      realTarget = fsSync.realpathSync(candidatePath);
+    } catch {
+      return sendJson(res, 404, { ok: false, error: 'Not found' });
+    }
+    if (!realTarget.startsWith(STATIC_ROOT_REAL + path.sep)) {
+      return sendJson(res, 403, { ok: false, error: 'Forbidden' });
+    }
+
+    const stat = await fs.stat(realTarget);
+    if (!stat.isFile()) {
+      return sendJson(res, 404, { ok: false, error: 'Not found' });
+    }
+
+    const ext = path.extname(realTarget);
     const contentType = STATIC_TYPES[ext];
     if (!contentType) {
       return sendJson(res, 404, { ok: false, error: 'Not found' });
     }
 
-    const content = await fs.readFile(fullPath);
+    const content = await fs.readFile(realTarget);
     res.writeHead(200, {
       'Content-Type': contentType,
       'Cache-Control': 'no-store',

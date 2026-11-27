@@ -1,0 +1,293 @@
+{
+  "parity_cases": 36,
+  "max_complex_error": 1.7763568394002505e-15,
+  "corridor_6_4_sha256": "97c48381699ba4df417041a3c98ee82df3646ba6d59d9d6d546ee4db52340797",
+  "guard_and_negative_cases": 21,
+  "execpure_verified": true,
+  "tamper_1bit_detected_mac_and_spark": true,
+  "mac_bin_sha256": "412eca9446affb0a24b98d7140eceb7c82349b0b3ee9e32ab86fb9ca27866395",
+  "linux_bin_sha256": "64e13f6d5554aa78f822572806cd79eb469f6e86453fe729b71790eebabacb29",
+  "sample_rows": [
+    {
+      "op": "Phi",
+      "z": "(3+4j)",
+      "w": "(1-2j)",
+      "err": 0.0,
+      "sha256": "547d2b915d645e78323b904dedd53a629c0a923d9bd38fc70ad86a6925c4d459",
+      "mac_bits": "0x3fea13db896c36f4",
+      "spark_bits": "0x3fea13db896c36f4"
+    },
+    {
+      "op": "Pi",
+      "z": "(3+4j)",
+      "w": "(1-2j)",
+      "err": 4.440892098500626e-16,
+      "sha256": "90d954c6f9d689ce103e4f9e4df28463ac1a8dd782770121d28dc92681901c75",
+      "mac_bits": "0x4013e52db749b489",
+      "spark_bits": "0x4013e52db749b489"
+    },
+    {
+      "op": "Eps",
+      "z": "(3+4j)",
+      "w": "(1-2j)",
+      "err": 0.0,
+      "sha256": "7cd91f8f5db420a7987f608820f4a840518d00abadce0d9193a875e520257d8e",
+      "mac_bits": "0x4007fbee039be486",
+      "spark_bits": "0x4007fbee039be486"
+    },
+    {
+      "op": "Lam",
+      "z": "(3+4j)",
+      "w": "(1-2j)",
+      "err": 0.0,
+      "sha256": "f3bf89d023e0aaf64e1e671a974d3f1a2b15f41779917a8be34d7ff5a3bb8091",
+      "mac_bits": "0xc01824168e18cf82",
+      "spark_bits": "0xc01824168e18cf82"
+    },
+    {
+      "op": "Del",
+      "z": "(3+4j)",
+      "w": "(1-2j)",
+      "err": 0.0,
+      "sha256": "0574755a8b8918276482a2fcc03f38c0ab1b0f8be96b357378343fc097f1f993",
+      "mac_bits": "0x402352e2e835ff17",
+      "spark_bits": "0x402352e2e835ff17"
+    },
+    {
+      "op": "Psi",
+      "z": "(3+4j)",
+      "w": "(1-2j)",
+      "err": 0.0,
+      "sha256": "7bbbb748ee42b977cacdd2004a0a3a20fd91dd46c998b13dd9d007828eee71db",
+      "mac_bits": "0xc04469ffcdcfa80d",
+      "spark_bits": "0xc04469ffcdcfa80d"
+    }
+  ],
+  "neg_rows": [
+    {
+      "args": [
+        "--op",
+        "Omega",
+        "1",
+        "1",
+        "2",
+        "-1"
+      ],
+      "rc": 11,
+      "status": 1000001,
+      "sha256": "912143234893f556b9cc9991f1e1ab27da42fe88899f01d786e30d542cf5c91c"
+    },
+    {
+      "args": [
+        "--op",
+        "Pi",
+        "1",
+        "1",
+        "0",
+        "0",
+        "4"
+      ],
+      "rc": 12,
+      "status": 1000002,
+      "sha256": "af7f1db84f77b4a6c11f0d33a0d7f764627ba6e029cd5a3440b3df571590575a"
+    },
+    {
+      "args": [
+        "--op",
+        "Pi",
+        "1",
+        "1",
+        "2",
+        "0",
+        "0"
+      ],
+      "rc": 13,
+      "status": 1000003,
+      "sha256": "5b26d5ea490d415c7d0a825dbd032536e5c538c67ce5fa256ae7a75258d35df9"
+    },
+    {
+      "args": [
+        "--guard",
+        "pipe",
+        "1",
+        "2"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "7b3ed0cab306e92381273e1ebfd016c8f3a6b77bf2f42ddb65941708738702bb"
+    },
+    {
+      "args": [
+        "--guard",
+        "pipe",
+        "3",
+        "2"
+      ],
+      "rc": 14,
+      "status": 1000011,
+      "sha256": "949554a91b63114c99e9490caf4a63b6c51d38d2b7851f17c63e11432ee3dc7b"
+    },
+    {
+      "args": [
+        "--guard",
+        "bracket",
+        "4",
+        "10"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "b7f087a910a759623666b270ea7d94d4afa41dc1d55d6bbbe420253c79e88a47"
+    },
+    {
+      "args": [
+        "--guard",
+        "bracket",
+        "11",
+        "10"
+      ],
+      "rc": 15,
+      "status": 1000012,
+      "sha256": "3a92056614c3158400abe23d493ed2f355b90a84243aa95972d6ee30d5fbf8ba"
+    },
+    {
+      "args": [
+        "--guard",
+        "arrow",
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "47ed1e01159bb6090cfc07efbd41d9f24b42a4af3ca8fa6065b2ffdfb1412e17"
+    },
+    {
+      "args": [
+        "--guard",
+        "arrow",
+        "1",
+        "2",
+        "3",
+        "1"
+      ],
+      "rc": 16,
+      "status": 1000013,
+      "sha256": "8b5e2f19b853abd1f134d2ecfda3debd5086ab00d3ca55feddeafa37419c4636"
+    },
+    {
+      "args": [
+        "--guard",
+        "eq",
+        "6.4",
+        "6.4",
+        "1"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "ee5f3e2ff76537395688b68c846669ed3cecbf6dbb395d0180f5c0ee526681ab"
+    },
+    {
+      "args": [
+        "--guard",
+        "eq",
+        "6.4",
+        "7.0",
+        "1"
+      ],
+      "rc": 17,
+      "status": 1000014,
+      "sha256": "da2e78817528f44d6e9a91608c7e14251df0ed22c7585fd0aa2ac49e71db4d2d"
+    },
+    {
+      "args": [
+        "--guard",
+        "omega"
+      ],
+      "rc": 11,
+      "status": 1000001,
+      "sha256": "b0082d11ee0afba3a067219756569438973754be0397852c4242c62f8ccad1c7"
+    },
+    {
+      "args": [
+        "--guard",
+        "pi-zero"
+      ],
+      "rc": 12,
+      "status": 1000002,
+      "sha256": "fd135b831b960eb104a7d0edcbb061db5216ee34222f34939d0364c564f6b398"
+    },
+    {
+      "args": [
+        "--guard",
+        "sector-ok"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "7b3ed0cab306e92381273e1ebfd016c8f3a6b77bf2f42ddb65941708738702bb"
+    },
+    {
+      "args": [
+        "--guard",
+        "sector-fail"
+      ],
+      "rc": 14,
+      "status": 1000011,
+      "sha256": "949554a91b63114c99e9490caf4a63b6c51d38d2b7851f17c63e11432ee3dc7b"
+    },
+    {
+      "args": [
+        "--guard",
+        "depth-ok"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "b7f087a910a759623666b270ea7d94d4afa41dc1d55d6bbbe420253c79e88a47"
+    },
+    {
+      "args": [
+        "--guard",
+        "depth-fail"
+      ],
+      "rc": 15,
+      "status": 1000012,
+      "sha256": "3a92056614c3158400abe23d493ed2f355b90a84243aa95972d6ee30d5fbf8ba"
+    },
+    {
+      "args": [
+        "--guard",
+        "dag-ok"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "47ed1e01159bb6090cfc07efbd41d9f24b42a4af3ca8fa6065b2ffdfb1412e17"
+    },
+    {
+      "args": [
+        "--guard",
+        "dag-fail"
+      ],
+      "rc": 16,
+      "status": 1000013,
+      "sha256": "8b5e2f19b853abd1f134d2ecfda3debd5086ab00d3ca55feddeafa37419c4636"
+    },
+    {
+      "args": [
+        "--guard",
+        "lock-ok"
+      ],
+      "rc": 0,
+      "status": 0,
+      "sha256": "ee5f3e2ff76537395688b68c846669ed3cecbf6dbb395d0180f5c0ee526681ab"
+    },
+    {
+      "args": [
+        "--guard",
+        "lock-fail"
+      ],
+      "rc": 17,
+      "status": 1000014,
+      "sha256": "da2e78817528f44d6e9a91608c7e14251df0ed22c7585fd0aa2ac49e71db4d2d"
+    }
+  ]
+}
